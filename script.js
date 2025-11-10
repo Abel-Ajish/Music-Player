@@ -1,171 +1,224 @@
-const fileInput = document.getElementById('fileInput');
-const audioPlayer = document.getElementById('audioPlayer');
-const fileName = document.getElementById('fileName');
-const customControls = document.getElementById('customControls');
-const playPause = document.getElementById('playPause');
-const playIcon = document.getElementById('playIcon');
-const pauseIcon = document.getElementById('pauseIcon');
-const seekBar = document.getElementById('seekBar');
-const currentTime = document.getElementById('currentTime');
-const duration = document.getElementById('duration');
-const volumeBar = document.getElementById('volumeBar');
-const prevBtn = document.getElementById('prevBtn');
-const nextBtn = document.getElementById('nextBtn');
-const coverArt = document.getElementById('coverArt');
+document.addEventListener('DOMContentLoaded', () => {
+    const fileInput = document.getElementById('fileInput');
+    const audioPlayer = document.getElementById('audioPlayer');
+    const playlistElement = document.getElementById('playlist');
+    const coverArt = document.getElementById('coverArt');
+    const trackTitle = document.getElementById('trackTitle');
+    const trackArtist = document.getElementById('trackArtist');
+    const seekBar = document.getElementById('seekBar');
+    const currentTimeElem = document.getElementById('currentTime');
+    const durationElem = document.getElementById('duration');
+    const prevBtn = document.getElementById('prevBtn');
+    const playPauseBtn = document.getElementById('playPauseBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const volumeBar = document.getElementById('volumeBar');
+    const visualizer = document.getElementById('visualizer');
+    const toggleDarkModeBtn = document.getElementById('toggleDarkMode');
+    const themeButtons = document.querySelectorAll('.theme-btn');
 
-let playlist = [];
-let currentTrack = 0;
+    let playlist = [];
+    let currentTrackIndex = 0;
+    let audioContext, analyser, source, bufferLength, dataArray;
+    const colorThief = new ColorThief();
+    const { jsmediatags } = window;
 
-fileInput.addEventListener('change', function() {
-  playlist = Array.from(this.files);
-  currentTrack = 0;
-  if (playlist.length > 0) {
-    loadTrack(currentTrack);
-    customControls.classList.add('visible');
-  } else {
-    audioPlayer.src = '';
-    customControls.classList.remove('visible');
-    fileName.textContent = '';
-    coverArt.style.display = 'none';
-    coverArt.src = '';
-  }
-});
+    function setupAudioContext() {
+        if (audioContext) return;
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 256;
+        source = audioContext.createMediaElementSource(audioPlayer);
+        source.connect(analyser);
+        source.connect(audioContext.destination);
+        bufferLength = analyser.frequencyBinCount;
+        dataArray = new Uint8Array(bufferLength);
+        drawVisualizer();
+    }
 
-function loadTrack(index) {
-  const file = playlist[index];
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  audioPlayer.src = url;
-  audioPlayer.style.display = 'none';
-  fileName.textContent = file.name;
-  audioPlayer.load();
-  audioPlayer.play();
-  extractCoverArt(file);
-}
+    function drawVisualizer() {
+        requestAnimationFrame(drawVisualizer);
+        if (!analyser) return;
 
-prevBtn.addEventListener('click', function() {
-  if (playlist.length === 0) return;
-  prevBtn.classList.add('animated');
-  setTimeout(() => prevBtn.classList.remove('animated'), 350);
-  currentTrack = (currentTrack - 1 + playlist.length) % playlist.length;
-  loadTrack(currentTrack);
-});
+        analyser.getByteFrequencyData(dataArray);
+        const canvasCtx = visualizer.getContext('2d');
+        const { width, height } = visualizer;
+        canvasCtx.clearRect(0, 0, width, height);
 
-nextBtn.addEventListener('click', function() {
-  if (playlist.length === 0) return;
-  nextBtn.classList.add('animated');
-  setTimeout(() => nextBtn.classList.remove('animated'), 350);
-  currentTrack = (currentTrack + 1) % playlist.length;
-  loadTrack(currentTrack);
-});
+        const barWidth = (width / bufferLength) * 2.5;
+        let barHeight;
+        let x = 0;
 
-// Play/Pause toggle
-playPause.addEventListener('click', function() {
-  if (audioPlayer.paused) {
-    audioPlayer.play();
-  } else {
-    audioPlayer.pause();
-  }
-});
-
-audioPlayer.addEventListener('play', () => {
-  playIcon.classList.remove('active');
-  playIcon.classList.add('fadeout');
-  setTimeout(() => {
-    playIcon.classList.remove('fadeout');
-    playIcon.style.display = 'none';
-    pauseIcon.style.display = 'inline';
-    pauseIcon.classList.add('active');
-  }, 200);
-});
-audioPlayer.addEventListener('pause', () => {
-  pauseIcon.classList.remove('active');
-  pauseIcon.classList.add('fadeout');
-  setTimeout(() => {
-    pauseIcon.classList.remove('fadeout');
-    pauseIcon.style.display = 'none';
-    playIcon.style.display = 'inline';
-    playIcon.classList.add('active');
-  }, 200);
-});
-
-audioPlayer.addEventListener('loadedmetadata', () => {
-  seekBar.max = Math.floor(audioPlayer.duration);
-  duration.textContent = formatTime(audioPlayer.duration);
-});
-
-audioPlayer.addEventListener('timeupdate', () => {
-  seekBar.value = Math.floor(audioPlayer.currentTime);
-  currentTime.textContent = formatTime(audioPlayer.currentTime);
-});
-
-seekBar.addEventListener('input', () => {
-  audioPlayer.currentTime = seekBar.value;
-});
-
-volumeBar.addEventListener('input', () => {
-  audioPlayer.volume = volumeBar.value;
-});
-
-audioPlayer.addEventListener('ended', () => {
-  if (playlist.length > 1) {
-    currentTrack = (currentTrack + 1) % playlist.length;
-    loadTrack(currentTrack);
-    setTimeout(() => {
-      audioPlayer.play(); // Ensure autoplay on next track
-    }, 50);
-  } else {
-    pauseIcon.classList.remove('active');
-    playIcon.classList.add('active');
-  }
-});
-
-function formatTime(sec) {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-// Set initial icon state
-playIcon.classList.add('active');
-playIcon.style.display = 'inline';
-pauseIcon.style.display = 'none';
-
-// Add accessibility for sliders
-seekBar.title = 'Seek';
-volumeBar.title = 'Volume';
-
-// Cover art extraction using browser APIs (ID3 for mp3)
-function extractCoverArt(file) {
-  coverArt.style.display = 'block';
-  coverArt.src = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' x='0px' y='0px' width='100' height='100' viewBox='0,0,256,256' style='fill:%237950F2;'><g fill='%237950f2' fill-rule='nonzero' stroke='none' stroke-width='1' stroke-linecap='butt' stroke-linejoin='miter' stroke-miterlimit='10' stroke-dasharray='' stroke-dashoffset='0' font-family='none' font-weight='none' font-size='none' text-anchor='none' style='mix-blend-mode: normal'><g transform='scale(10.66667,10.66667)'><path d='M11,3v11.56055c-0.59163,-0.3469 -1.26933,-0.56055 -2,-0.56055c-2.19729,0 -4,1.80271 -4,4c0,2.19729 1.80271,4 4,4c2.19729,0 4,-1.80271 4,-4v-9h6v-6zM13,5h4v2h-4zM9,16c1.11641,0 2,0.88359 2,2c0,1.11641 -0.88359,2 -2,2c-1.11641,0 -2,-0.88359 -2,-2c0,-1.11641 0.88359,-2 2,-2z'></path></g></g></svg>";
-  if (file.type === 'audio/mpeg' || file.name.endsWith('.mp3')) {
-    const reader = new FileReader();
-    reader.onload = function(e) {
-      const data = new Uint8Array(e.target.result);
-      let i = 0;
-      let found = false;
-      while (i < data.length - 10) {
-        if (data[i] === 0x41 && data[i+1] === 0x50 && data[i+2] === 0x49 && data[i+3] === 0x43) { // 'APIC'
-          let picStart = i + 10;
-          if (data[picStart] === 0x69 && data[picStart+1] === 0x6d && data[picStart+2] === 0x61 && data[picStart+3] === 0x67 && data[picStart+4] === 0x65 && data[picStart+5] === 0x2f) {
-            let mimeEnd = picStart + 6;
-            while (data[mimeEnd] !== 0x00 && mimeEnd < data.length) mimeEnd++;
-            const mime = new TextDecoder().decode(data.slice(picStart, mimeEnd));
-            let imgStart = mimeEnd + 2;
-            while (data[imgStart] !== 0xFF && imgStart < data.length) imgStart++;
-            if (imgStart < data.length) {
-              const imgData = data.slice(imgStart);
-              const blob = new Blob([imgData], {type: mime});
-              coverArt.src = URL.createObjectURL(blob);
-              found = true;
-              break;
-            }
-          }
+        for (let i = 0; i < bufferLength; i++) {
+            barHeight = dataArray[i] * 0.5;
+            const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary-color').trim();
+            canvasCtx.fillStyle = primaryColor;
+            canvasCtx.fillRect(x, height - barHeight, barWidth, barHeight);
+            x += barWidth + 1;
         }
-        i++;
-      }
-    };
-    reader.readAsArrayBuffer(file);
-  }
-}
+    }
+
+    function handleFileSelect(event) {
+        playlist = Array.from(event.target.files);
+        if (playlist.length > 0) {
+            renderPlaylist();
+            loadTrack(0);
+        }
+    }
+
+    function renderPlaylist() {
+        playlistElement.innerHTML = '';
+        playlist.forEach((file, index) => {
+            const li = document.createElement('li');
+            li.className = 'playlist-item';
+            li.textContent = file.name.replace('.mp3', '');
+            li.dataset.index = index;
+            li.addEventListener('click', () => loadTrack(index));
+            playlistElement.appendChild(li);
+        });
+    }
+
+    function loadTrack(index) {
+        if (index < 0 || index >= playlist.length) return;
+        currentTrackIndex = index;
+        const file = playlist[index];
+        const fileURL = URL.createObjectURL(file);
+        audioPlayer.src = fileURL;
+
+        updateTrackInfo(file);
+        updatePlaylistUI();
+        audioPlayer.play();
+    }
+
+    function updateTrackInfo(file) {
+        jsmediatags.read(file, {
+            onSuccess: (tag) => {
+                const { title, artist, picture } = tag.tags;
+                trackTitle.textContent = title || file.name.replace('.mp3', '');
+                trackArtist.textContent = artist || 'Unknown Artist';
+
+                if (picture) {
+                    const base64String = btoa(String.fromCharCode.apply(null, picture.data));
+                    const imageUrl = `data:${picture.format};base64,${base64String}`;
+                    coverArt.src = imageUrl;
+                    coverArt.onload = () => {
+                        const dominantColor = colorThief.getColor(coverArt);
+                        updateThemeFromColor(dominantColor);
+                    };
+                } else {
+                    resetCoverArt();
+                }
+            },
+            onError: () => {
+                trackTitle.textContent = file.name.replace('.mp3', '');
+                trackArtist.textContent = 'Unknown Artist';
+                resetCoverArt();
+            }
+        });
+    }
+
+    function resetCoverArt() {
+        coverArt.src = "data:image/svg+xml;utf8,<svg xmlns='http://www.w.org/2000/svg' viewBox='0 0 24 24' fill='%237950F2'><path d='M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z'/></svg>";
+        updateThemeFromColor([98, 0, 238]);
+    }
+
+    function updateThemeFromColor(rgb) {
+        const [r, g, b] = rgb;
+        document.documentElement.style.setProperty('--primary-color', `rgb(${r}, ${g}, ${b})`);
+    }
+
+    function updatePlaylistUI() {
+        const items = document.querySelectorAll('.playlist-item');
+        items.forEach((item, index) => {
+            item.classList.toggle('active', index === currentTrackIndex);
+        });
+    }
+
+    function playPauseTrack() {
+        if (audioContext && audioContext.state === 'suspended') {
+            audioContext.resume();
+        }
+        if (audioPlayer.paused) {
+            audioPlayer.play();
+        } else {
+            audioPlayer.pause();
+        }
+    }
+
+    function formatTime(seconds) {
+        const minutes = Math.floor(seconds / 60);
+        const secs = Math.floor(seconds % 60);
+        return `${minutes}:${secs < 10 ? '0' : ''}${secs}`;
+    }
+
+    // Event Listeners
+    fileInput.addEventListener('change', handleFileSelect);
+    playPauseBtn.addEventListener('click', () => {
+        if (!audioPlayer.src) return;
+        if (!audioContext) setupAudioContext();
+        playPauseTrack();
+    });
+
+    audioPlayer.addEventListener('play', () => {
+        playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+    });
+
+    audioPlayer.addEventListener('pause', () => {
+        playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
+    });
+
+    audioPlayer.addEventListener('ended', () => {
+        loadTrack((currentTrackIndex + 1) % playlist.length);
+    });
+
+    audioPlayer.addEventListener('timeupdate', () => {
+        seekBar.value = audioPlayer.currentTime;
+        currentTimeElem.textContent = formatTime(audioPlayer.currentTime);
+    });
+
+    audioPlayer.addEventListener('loadedmetadata', () => {
+        seekBar.max = audioPlayer.duration;
+        durationElem.textContent = formatTime(audioPlayer.duration);
+    });
+
+    seekBar.addEventListener('input', () => {
+        audioPlayer.currentTime = seekBar.value;
+    });
+
+    volumeBar.addEventListener('input', (e) => {
+        audioPlayer.volume = e.target.value;
+    });
+
+    prevBtn.addEventListener('click', () => {
+        loadTrack((currentTrackIndex - 1 + playlist.length) % playlist.length);
+    });
+
+    nextBtn.addEventListener('click', () => {
+        loadTrack((currentTrackIndex + 1) % playlist.length);
+    });
+
+    function setDarkMode(enabled) {
+        document.body.classList.add('curtain-animating');
+        document.body.style.setProperty('--curtain-bg', enabled ? '#121212' : '#FFFFFF');
+        setTimeout(() => {
+            document.body.classList.toggle('dark-mode', enabled);
+            const icon = toggleDarkModeBtn.querySelector('i');
+            icon.className = enabled ? 'fas fa-sun' : 'fas fa-moon';
+            document.body.classList.remove('curtain-animating');
+        }, 600);
+    }
+
+    toggleDarkModeBtn.addEventListener('click', () => {
+        setDarkMode(!document.body.classList.contains('dark-mode'));
+    });
+
+    themeButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const theme = btn.dataset.theme;
+            let color;
+            if (theme === 'green') color = 'rgb(29, 185, 84)';
+            else if (theme === 'blue') color = 'rgb(40, 99, 222)';
+            else color = '#6200EE';
+            document.documentElement.style.setProperty('--primary-color', color);
+        });
+    });
+});
